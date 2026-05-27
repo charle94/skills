@@ -715,9 +715,9 @@ def label_encode_bins(binned, categorical_cols=None):
     encoded : DataFrame of int codes
     mappings : dict {col: {'variable_type', 'label_to_code', 'code_to_label',
                            '_encoder', '_col_index'}}
-               '_encoder' is the single fitted OrdinalEncoder shared across all
-               columns (useful for serialisation / inspection); '_col_index' is
-               the position of the column within that encoder.
+               '_encoder' is the fitted OrdinalEncoder stored only on the
+               first column's mapping (single object, no duplication);
+               '_col_index' is the position of the column within that encoder.
                apply_label_encode uses the 'label_to_code' dicts derived from
                the same encoder categories for column-by-column lookup.
     """
@@ -747,13 +747,14 @@ def label_encode_bins(binned, categorical_cols=None):
         dtype=int,
     )
     str_frame = binned[col_list].astype(str)
-    enc.fit(str_frame)
-
-    encoded_arr = enc.transform(str_frame)
+    encoded_arr = enc.fit_transform(str_frame)
     encoded = pd.DataFrame(encoded_arr, index=binned.index, columns=col_list)
 
+    # Store the encoder once (on the first column) and record each column's position
+    # within the encoder for inspection / serialisation purposes.
     for i, col in enumerate(col_list):
-        mappings[col]['_encoder'] = enc
+        if i == 0:
+            mappings[col]['_encoder'] = enc
         mappings[col]['_col_index'] = i
 
     return encoded, mappings
