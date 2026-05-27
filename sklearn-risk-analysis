@@ -100,8 +100,9 @@ from datetime import datetime
 
 import numpy as np
 import pandas as pd
-from sklearn.metrics import roc_auc_score
+from sklearn.metrics import roc_auc_score, roc_curve
 from sklearn.model_selection import train_test_split
+from sklearn.preprocessing import OrdinalEncoder
 from sklearn.tree import DecisionTreeClassifier, _tree
 
 
@@ -619,14 +620,13 @@ PSI 必须优先基于训练集分箱规则后的分箱分布计算，而不是�
 
 ```python
 def ks_score(score, target):
-    temp = pd.DataFrame({'score': score, 'target': target}).dropna().sort_values('score')
+    temp = pd.DataFrame({'score': score, 'target': target}).dropna()
     total_bad = float(temp['target'].sum())
-    total_good = float(len(temp) - temp['target'].sum())
+    total_good = float(len(temp) - total_bad)
     if total_bad == 0 or total_good == 0:
         return np.nan
-    temp['cum_bad'] = temp['target'].cumsum() / total_bad
-    temp['cum_good'] = (1 - temp['target']).cumsum() / total_good
-    return float((temp['cum_bad'] - temp['cum_good']).abs().max())
+    fpr, tpr, _ = roc_curve(temp['target'], temp['score'])
+    return float(np.max(tpr - fpr))
 
 
 def feature_quality_from_woe(woe_df, target_s, iv_summary):
@@ -703,45 +703,86 @@ def build_feature_drop_reason(quality_df=None, leakage_df=None, corr_df=None, ps
 
 ```python
 def label_encode_bins(binned, categorical_cols=None):
-    """Encode binned frame to integers for decision-tree input.
+    """Encode binned frame to integers for decision-tree input using OrdinalEncoder.
 
-    For ordered numeric Categoricals the encoding preserves bin order.
-    Labels are always taken from the full cat.categories (not filtered by
-    what is present in the current slice) so that train/test/OOT encodings
-    are identical. Unknown labels are encoded as -1.
+    For ordered numeric Categoricals the encoding preserves bin order by
+    supplying the full cat.categories list explicitly.  Unordered (categorical)
+    columns use the sorted unique-value list so that train/test/OOT are always
+    encoded identically.  Unknown labels are encoded as -1.
+
+    Returns
+    -------
+    encoded : DataFrame of int codes
+    mappings : dict {col: {'variable_type', 'label_to_code', 'code_to_label',
+                           '_encoder'}}   – '_encoder' holds the fitted
+               OrdinalEncoder for use by apply_label_encode.
     """
     categorical_cols = set(categorical_cols or [])
-    encoded = pd.DataFrame(index=binned.index)
     mappings = {}
-    for col in binned.columns:
-        variable_type = 'categorical' if col in categorical_cols else 'numeric_continuous'
+    col_categories = []
+    col_list = list(binned.columns)
+
+    for col in col_list:
         if isinstance(binned[col].dtype, pd.CategoricalDtype) and binned[col].cat.ordered:
             labels = [str(label) for label in binned[col].cat.categories]
             variable_type = 'numeric_continuous'
         else:
             labels = sorted(binned[col].astype(str).unique().tolist())
-        mapping = {label: idx for idx, label in enumerate(labels)}
-        encoded[col] = binned[col].astype(str).map(mapping).fillna(-1).astype(int)
+            variable_type = 'categorical' if col in categorical_cols else 'numeric_continuous'
+        col_categories.append(labels)
         mappings[col] = {
             'variable_type': variable_type,
-            'label_to_code': mapping,
-            'code_to_label': {idx: label for label, idx in mapping.items()},
+            'label_to_code': {label: idx for idx, label in enumerate(labels)},
+            'code_to_label': {idx: label for idx, label in enumerate(labels)},
         }
+
+    enc = OrdinalEncoder(
+        categories=col_categories,
+        handle_unknown='use_encoded_value',
+        unknown_value=-1,
+        dtype=int,
+    )
+    str_frame = binned[col_list].astype(str)
+    enc.fit(str_frame)
+
+    encoded_arr = enc.transform(str_frame)
+    encoded = pd.DataFrame(encoded_arr, index=binned.index, columns=col_list)
+
+    for col in col_list:
+        mappings[col]['_encoder'] = enc  # shared reference; transform per-column via col_list index
+
+    # Store per-column encoder slice so apply_label_encode can work column-by-column.
+    for i, col in enumerate(col_list):
+        single_enc = OrdinalEncoder(
+            categories=[col_categories[i]],
+            handle_unknown='use_encoded_value',
+            unknown_value=-1,
+            dtype=int,
+        )
+        single_enc.fit(str_frame[[col]])
+        mappings[col]['_single_encoder'] = single_enc
+
     return encoded, mappings
 
 
 def apply_label_encode(binned, mappings):
-    """Apply pre-built label-encode mappings (from label_encode_bins) to a new binned frame.
+    """Apply pre-built OrdinalEncoder mappings to a new binned frame (test/OOT).
 
-    Use this for test/OOT frames so their integer codes are consistent with the
-    training mappings.  Labels absent from the original mapping are encoded as -1.
+    Labels absent from the original mapping are encoded as -1, consistent with
+    the training encoder.
     """
     encoded = pd.DataFrame(index=binned.index)
     for col, meta in mappings.items():
         if col not in binned.columns:
             continue
-        mapping = meta.get('label_to_code', {})
-        encoded[col] = binned[col].astype(str).map(mapping).fillna(-1).astype(int)
+        enc = meta.get('_single_encoder')
+        if enc is not None:
+            arr = enc.transform(binned[[col]].astype(str))
+            encoded[col] = arr.ravel()
+        else:
+            # Fallback: use label_to_code dict (no fitted encoder stored).
+            mapping = meta.get('label_to_code', {})
+            encoded[col] = binned[col].astype(str).map(mapping).fillna(-1).astype(int)
     return encoded
 
 
