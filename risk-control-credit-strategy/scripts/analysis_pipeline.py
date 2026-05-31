@@ -368,11 +368,23 @@ def run_simulation_mode(
         )
     challenger_config = load_config(challenger_config_path)
 
+    econ_cfg = getattr(champion_config, "simulation_economics", None)
+    if econ_cfg is not None:
+        economics = StrategyEconomics(
+            interest_rate=econ_cfg.interest_rate,
+            lgd=econ_cfg.lgd,
+            op_cost_ratio=econ_cfg.op_cost_ratio,
+            default_utilization_rate=econ_cfg.default_utilization_rate,
+            max_portfolio_loss_rate=econ_cfg.max_portfolio_loss_rate,
+        )
+    else:
+        economics = StrategyEconomics()
+
     champion_metrics, challenger_metrics, side_by_side, summary = run_simulation(
         df,
         champion_config=champion_config,
         challenger_config=challenger_config,
-        economics=StrategyEconomics(),
+        economics=economics,
     )
 
     side_by_side.to_csv(output_dir / "simulation_side_by_side.csv", index=False)

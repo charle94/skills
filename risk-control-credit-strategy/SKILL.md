@@ -165,14 +165,16 @@ Every pipeline run gets a unique `run_id`, writes `pipeline.log` and `run_metada
 
 ### Champion / Challenger simulation (`scripts/simulation.py`)
 
-Before recommending any policy change, run `simulation` mode. It executes the current production config (champion) and the proposed config (challenger) on the **same population** and reports E[Loss], E[Revenue], E[Profit], approval-rate delta, floor/cap hit-rate delta, and a recommendation. Default rejection rules:
+Before recommending any policy change, run `simulation` mode. It executes the current production config (champion) and the proposed config (challenger) on the **same population** and reports E[Loss], E[Revenue], E[Profit], approval-rate delta, floor/cap hit-rate delta, **risk-adjusted KPIs** (portfolio expected-loss rate `EL/exposure`, profit margin `profit/revenue`, return on exposure `profit/exposure`), and a recommendation. Default rejection rules:
 
 - challenger reduces expected profit while champion is profitable → **reject**;
 - challenger raises expected loss by > 20 % → **reject**;
 - challenger drops approval rate by > 10 pp → **reject**;
-- challenger raises affordability-block rate by > 5 pp → **investigate**.
+- challenger's portfolio expected-loss rate exceeds the configured risk appetite (`simulation_economics.max_portfolio_loss_rate`, opt-in) → **reject**;
+- challenger raises affordability-block rate by > 5 pp → **investigate**;
+- challenger's return on exposure falls while its loss rate rises (possible adverse selection) → **investigate**.
 
-These thresholds live in `simulation._make_simulation_decision`.
+These thresholds live in `simulation._make_simulation_decision`. Economic assumptions and the risk-appetite ceiling are configurable under the `simulation_economics` section of the config JSON (`interest_rate`, `lgd`, `op_cost_ratio`, `default_utilization_rate`, `max_portfolio_loss_rate`).
 
 ### Policy versioning (`scripts/policy_versioning.py`, `policies/`)
 

@@ -6,7 +6,7 @@ import dataclasses
 import json
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Dict, List
+from typing import Dict, List, Optional
 
 
 @dataclass
@@ -169,6 +169,23 @@ class PortfolioMonitoringConfig:
 
 
 @dataclass
+class SimulationEconomicsConfig:
+    """Economic assumptions for champion/challenger simulation scoring.
+
+    Mirrors ``simulation.StrategyEconomics`` so the assumptions (including the
+    optional risk-appetite ceiling on the portfolio expected-loss rate) can be
+    supplied through the same JSON config as the rest of the strategy.
+    """
+    interest_rate: float = 0.18
+    lgd: float = 0.60
+    op_cost_ratio: float = 0.02
+    default_utilization_rate: float = 0.55
+    # Risk appetite: reject a challenger whose portfolio expected-loss rate
+    # (EL / exposure) exceeds this. ``None`` disables the gate.
+    max_portfolio_loss_rate: Optional[float] = None
+
+
+@dataclass
 class CreditLimitConfig:
     """Top-level configuration object for all strategy modules."""
     income_verification: IncomeVerificationConfig = field(default_factory=IncomeVerificationConfig)
@@ -181,6 +198,7 @@ class CreditLimitConfig:
     strategy_tuning: StrategyTuningConfig = field(default_factory=StrategyTuningConfig)
     vintage_analysis: VintageAnalysisConfig = field(default_factory=VintageAnalysisConfig)
     portfolio_monitoring: PortfolioMonitoringConfig = field(default_factory=PortfolioMonitoringConfig)
+    simulation_economics: SimulationEconomicsConfig = field(default_factory=SimulationEconomicsConfig)
 
     product_cap: float = 100000.0
 
@@ -195,6 +213,7 @@ class CreditLimitConfig:
         "strategy_tuning": "strategy_tuning",
         "vintage_analysis": "vintage_analysis",
         "portfolio_monitoring": "portfolio_monitoring",
+        "simulation_economics": "simulation_economics",
     }
 
     @classmethod

@@ -6,6 +6,7 @@ metadata:
   entry_prompts:
     - cr-init
     - cr-run
+    - cr-status
     - cr-review
     - cr-report
   os:
@@ -27,12 +28,13 @@ Third-party data admission evaluation, variable validity analysis, feature scree
 
 ## How the agent works
 
-The agent's job is split into **four verbs**: *initialize*, *run*, *review*, *report*. Each maps to a prompt template in `prompts/` and a script invocation.
+The agent's job is split into **four verbs**: *initialize*, *run*, *review*, *report* (plus a read-only *status* helper). Each maps to a prompt template in `prompts/` and a script invocation.
 
 | Verb | Command | What the agent does |
 |---|---|---|
 | Initialize | `/cr-init` → writes `runs/<run_id>/run_config.json` + scaffolds dir; calls `scripts/validate_inputs.py` |
 | Run | `/cr-run <run_id> <stages>` → calls `scripts/run_pipeline.py --config ... --stage <k>`; after each stage calls `scripts/validate_outputs.py` |
+| Status | `/cr-status <run_id>` → **read-only**; reports manifest status, completed stages, next expected stage, and missing artifacts (uses the `cr_status` tool) |
 | Review | `/cr-review <run_id>` → reads `manifest.json`, flags missing artifacts and stale stages |
 | Report | `/cr-report <run_id>` → calls `scripts/render_report.py`, then the agent fills narrative sections backed by evidence |
 

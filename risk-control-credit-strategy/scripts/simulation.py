@@ -36,6 +36,10 @@ class StrategyEconomics:
     lgd: float = 0.60
     op_cost_ratio: float = 0.02
     default_utilization_rate: float = 0.55  # used when missing
+    # Risk-appetite ceiling on the portfolio expected-loss rate
+    # (expected_loss_total / expected_exposure_total). Opt-in: when set, the
+    # challenger is rejected if its portfolio loss rate exceeds this value.
+    max_portfolio_loss_rate: Optional[float] = None
 
 
 @dataclass
@@ -57,6 +61,10 @@ class StrategyMetrics:
     expected_revenue_total: float
     expected_profit_total: float
     expected_profit_per_customer: float
+    expected_exposure_total: float
+    expected_loss_rate: float
+    expected_profit_margin: float
+    return_on_exposure: float
     risk_level_distribution: Dict[str, int]
 
 
@@ -128,6 +136,17 @@ def _compute_metrics(
 
     quantiles = final_limits[approved_mask].quantile([0.25, 0.5, 0.75]) if approved_count else pd.Series([0, 0, 0], index=[0.25, 0.5, 0.75])
 
+    # Risk-adjusted, rate-based KPIs. These normalize the absolute totals by the
+    # portfolio's expected exposure so champion/challenger policies are
+    # comparable even when their approved exposure differs.
+    exposure_total = float(exposure.sum())
+    revenue_total = float(enriched["expected_revenue"].sum())
+    loss_total = float(enriched["expected_loss"].sum())
+    profit_total = float(enriched["expected_profit"].sum())
+    expected_loss_rate = loss_total / exposure_total if exposure_total > 0 else 0.0
+    expected_profit_margin = profit_total / revenue_total if revenue_total > 0 else 0.0
+    return_on_exposure = profit_total / exposure_total if exposure_total > 0 else 0.0
+
     metrics = StrategyMetrics(
         label=label,
         customer_count=customer_count,
@@ -141,12 +160,16 @@ def _compute_metrics(
         cap_hit_rate=round(cap_hit_rate, 4),
         affordability_block_rate=round(block_rate, 4),
         avg_pd=round(float(pd_series.mean()), 4),
-        expected_loss_total=round(float(enriched["expected_loss"].sum()), 2),
-        expected_revenue_total=round(float(enriched["expected_revenue"].sum()), 2),
-        expected_profit_total=round(float(enriched["expected_profit"].sum()), 2),
+        expected_loss_total=round(loss_total, 2),
+        expected_revenue_total=round(revenue_total, 2),
+        expected_profit_total=round(profit_total, 2),
         expected_profit_per_customer=round(
-            float(enriched["expected_profit"].sum() / customer_count) if customer_count else 0.0, 2
+            profit_total / customer_count if customer_count else 0.0, 2
         ),
+        expected_exposure_total=round(exposure_total, 2),
+        expected_loss_rate=round(expected_loss_rate, 4),
+        expected_profit_margin=round(expected_profit_margin, 4),
+        return_on_exposure=round(return_on_exposure, 4),
         risk_level_distribution=risk_level_distribution,
     )
 
@@ -259,9 +282,17 @@ def run_simulation(
             challenger_metrics.expected_profit_per_customer
             - champion_metrics.expected_profit_per_customer, 2
         ),
+        "expected_loss_rate_delta": round(
+            challenger_metrics.expected_loss_rate - champion_metrics.expected_loss_rate, 4
+        ),
+        "return_on_exposure_delta": round(
+            challenger_metrics.return_on_exposure - champion_metrics.return_on_exposure, 4
+        ),
     }
 
-    decision = _make_simulation_decision(champion_metrics, challenger_metrics, delta_summary)
+    decision = _make_simulation_decision(
+        champion_metrics, challenger_metrics, delta_summary, economics
+    )
 
     summary = {
         "champion": _metrics_to_dict(champion_metrics),
@@ -273,6 +304,7 @@ def run_simulation(
             "lgd": economics.lgd,
             "op_cost_ratio": economics.op_cost_ratio,
             "default_utilization_rate": economics.default_utilization_rate,
+            "max_portfolio_loss_rate": economics.max_portfolio_loss_rate,
         },
     }
 
@@ -297,6 +329,10 @@ def _metrics_to_dict(m: StrategyMetrics) -> Dict[str, Any]:
         "expected_revenue_total": m.expected_revenue_total,
         "expected_profit_total": m.expected_profit_total,
         "expected_profit_per_customer": m.expected_profit_per_customer,
+        "expected_exposure_total": m.expected_exposure_total,
+        "expected_loss_rate": m.expected_loss_rate,
+        "expected_profit_margin": m.expected_profit_margin,
+        "return_on_exposure": m.return_on_exposure,
         "risk_level_distribution": m.risk_level_distribution,
     }
 
@@ -305,14 +341,31 @@ def _make_simulation_decision(
     champion: StrategyMetrics,
     challenger: StrategyMetrics,
     deltas: Dict[str, float],
+    economics: Optional[StrategyEconomics] = None,
 ) -> Dict[str, Any]:
     """Apply rule-of-thumb gating to the challenger.
 
     Returns a dict with `recommendation` and `reasons` so downstream consumers
     can render or further customize.
     """
+    if economics is None:
+        economics = StrategyEconomics()
     reasons: List[str] = []
     recommendation = "promote_to_champion_challenger_test"
+
+    # Risk-appetite ceiling on the portfolio expected-loss rate. Opt-in: only
+    # enforced when economics.max_portfolio_loss_rate is configured. A challenger
+    # can raise total profit while breaching loss appetite by approving more
+    # high-PD exposure, so this is a hard gate independent of profit.
+    if (
+        economics.max_portfolio_loss_rate is not None
+        and challenger.expected_loss_rate > economics.max_portfolio_loss_rate
+    ):
+        recommendation = "reject"
+        reasons.append(
+            f"challenger portfolio loss rate {challenger.expected_loss_rate:.2%} exceeds "
+            f"risk appetite {economics.max_portfolio_loss_rate:.2%}"
+        )
 
     if champion.expected_profit_total > 0 and deltas["expected_profit_total_delta"] < 0:
         recommendation = "reject"
@@ -335,6 +388,19 @@ def _make_simulation_decision(
     if challenger.affordability_block_rate > champion.affordability_block_rate + 0.05:
         recommendation = "investigate"
         reasons.append("affordability block rate jumped >5pp; check capacity calculation")
+
+    # Adverse-selection guard: the challenger earns less per unit of exposure
+    # while its loss rate rises. Worth a human look even if absolute profit holds.
+    if (
+        recommendation not in ("reject", "investigate")
+        and deltas["return_on_exposure_delta"] < 0
+        and deltas["expected_loss_rate_delta"] > 0
+    ):
+        recommendation = "investigate"
+        reasons.append(
+            "return on exposure falls while loss rate rises (possible adverse selection); "
+            "review risk-adjusted economics before rollout"
+        )
 
     if not reasons:
         if deltas["expected_profit_total_delta"] >= 0:
@@ -395,6 +461,21 @@ def generate_simulation_report(summary: Dict[str, Any]) -> List[str]:
         f"| Expected profit per customer | {champion['expected_profit_per_customer']:,.2f} "
         f"| {challenger['expected_profit_per_customer']:,.2f} "
         f"| {deltas['expected_profit_per_customer_delta']:+,.2f} |",
+        "",
+        "## Risk-Adjusted KPIs",
+        "",
+        "| Metric | Champion | Challenger | Delta |",
+        "|--------|----------|------------|-------|",
+        f"| Expected exposure total | {champion['expected_exposure_total']:,.2f} "
+        f"| {challenger['expected_exposure_total']:,.2f} | - |",
+        f"| **Expected loss rate (EL/exposure)** | **{champion['expected_loss_rate']:.2%}** "
+        f"| **{challenger['expected_loss_rate']:.2%}** "
+        f"| {deltas['expected_loss_rate_delta']:+.4f} |",
+        f"| Expected profit margin (profit/revenue) | {champion['expected_profit_margin']:.2%} "
+        f"| {challenger['expected_profit_margin']:.2%} | - |",
+        f"| Return on exposure (profit/exposure) | {champion['return_on_exposure']:.2%} "
+        f"| {challenger['return_on_exposure']:.2%} "
+        f"| {deltas['return_on_exposure_delta']:+.4f} |",
         "",
         "## Caveats",
         "- Outcomes are deterministic given current PD estimates; they do NOT replace a real A/B test.",

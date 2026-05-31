@@ -140,3 +140,45 @@ def test_simulation_lower_cap_reduces_average_limit():
     assert challenger_metrics.cap_hit_rate <= champion_metrics.cap_hit_rate or (
         challenger_metrics.avg_final_limit < champion_metrics.avg_final_limit
     )
+
+
+def test_simulation_reports_risk_adjusted_kpis():
+    df = _make_sim_population()
+    champion_metrics, challenger_metrics, _, summary = run_simulation(
+        df, DEFAULT_CONFIG, DEFAULT_CONFIG
+    )
+    # Rate-based KPIs are populated and self-consistent with the totals.
+    for m in (champion_metrics, challenger_metrics):
+        assert m.expected_exposure_total > 0
+        assert 0.0 <= m.expected_loss_rate <= 1.0
+        # loss_rate ≈ EL_total / exposure_total
+        assert m.expected_loss_rate == pytest.approx(
+            m.expected_loss_total / m.expected_exposure_total, abs=1e-3
+        )
+    summary_keys = summary["champion"]
+    assert "expected_loss_rate" in summary_keys
+    assert "return_on_exposure" in summary_keys
+    assert "expected_loss_rate_delta" in summary["deltas"]
+
+
+def test_simulation_risk_appetite_ceiling_rejects_challenger():
+    df = _make_sim_population()
+    # A near-zero loss-rate ceiling forces the appetite gate to fire.
+    economics = StrategyEconomics(max_portfolio_loss_rate=0.0001)
+    _, challenger_metrics, _, summary = run_simulation(
+        df, DEFAULT_CONFIG, DEFAULT_CONFIG, economics=economics
+    )
+    assert challenger_metrics.expected_loss_rate > 0.0001
+    assert summary["decision"]["recommendation"] == "reject"
+    assert any("risk appetite" in r for r in summary["decision"]["reasons"])
+    assert summary["economics"]["max_portfolio_loss_rate"] == 0.0001
+
+
+def test_simulation_risk_appetite_ceiling_lenient_does_not_reject_same_policy():
+    df = _make_sim_population()
+    economics = StrategyEconomics(max_portfolio_loss_rate=0.99)
+    _, _, _, summary = run_simulation(
+        df, DEFAULT_CONFIG, DEFAULT_CONFIG, economics=economics
+    )
+    reasons = " ".join(summary["decision"]["reasons"])
+    assert "risk appetite" not in reasons

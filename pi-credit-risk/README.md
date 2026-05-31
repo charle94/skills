@@ -85,6 +85,7 @@ runs/<run_id>/
 /cr-run  <run_id> 5                              # rule mining (tree + single-var + combo)
 /cr-run  <run_id> 6                              # simulation (observable + full population)
 /cr-run  <run_id> 7-8                            # summary + monitoring plan
+/cr-status <run_id>                              # read-only run state (status, next stage, missing artifacts)
 /cr-review <run_id>                              # manifest completeness audit
 /cr-report <run_id>                              # render strategy_summary.md
 ```
@@ -104,7 +105,7 @@ pi-credit-risk/
 │   ├── SKILL.md
 │   ├── references/{stages,inputs,outputs,confidence,prohibitions}.md
 │   └── templates/{run_config.template.json, strategy_summary.template.md}
-├── prompts/{cr-init,cr-run,cr-review,cr-report}.md
+├── prompts/{cr-init,cr-run,cr-status,cr-review,cr-report}.md
 ├── extensions/credit-risk-workflow.ts
 ├── schema/{run_config.schema.json, artifact_manifest.schema.json}
 ├── scripts/
