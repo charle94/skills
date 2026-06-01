@@ -1,6 +1,16 @@
 ---
 name: cold-start-credit-risk
-description: 基于 pandas、numpy 和 scikit-learn 的信贷风控冷启动方案。适用于无历史表现样本的新产品/新市场/新渠道场景，通过专家规则、三方数据评估、简单逻辑回归分层评分、灰度上线与迭代学习快速构建初始风控策略。
+description: >-
+  触发（Use when）：用户要为**无历史表现样本**的新产品 / 新市场 / 新渠道 / 新客群做信贷风控冷启动、
+  首版规则、灰度上线方案、三方数据准入阈值，或无 Y 标签下的规则效果前置估计。
+  能力（What）：以专家规则 + 三方数据评估 + 简单逻辑回归分层评分 + 灰度迭代，构建可审计的初始风控策略
+  （规则先行、简单模型辅助分层）。
+  入口（How）：按本文档分阶段（0→7）的内嵌 Python 代码块顺序执行，无单一 CLI 脚本。
+  产出（Output）：默认输出目录 `output/cold_start/`，关键产物含 strategy_waterfall.json、rule_scorecard.csv、
+  gray_plan.json、monitoring_plan.csv、strategy_summary.md。
+  追溯（Trace）：稳定 `rule_id`，证据落 `confidence_evidence.csv`，每个关键决策落 `decision_log.csv`。
+  边界：本技能是**可独立运行的冷启动技能**；`risk-control-credit-strategy` 内的 `cold-start.md` 是该主技能下
+  “仅出方案、不跑脚本”的子模块——需要可执行冷启动产物时用本技能，只需策略论述时用那个模块。
 allowed-tools: Bash(python3:*) Bash(python:*) Bash(pip:*) Bash(pip3:*)
 ---
 

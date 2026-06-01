@@ -1,6 +1,6 @@
 ---
 name: sklearn-pandas-credit-risk
-description: Stable, reproducible credit-risk third-party data evaluation, WOE/IV/PSI analysis, decision-tree rule mining, and rule simulation via a fixed Python pipeline (scripts/run_pipeline.py). Replaces toad with pandas + scikit-learn. The agent orchestrates the pipeline and interprets outputs; it does NOT improvise algorithms. Use this skill when a user asks for credit-risk third-party data admission review, variable validity analysis, rule mining, rule simulation, or pre-go-live review materials. Every run produces a fixed, schema-validated artifact set in runs/<run_id>/.
+description: Stable, reproducible credit-risk third-party data evaluation, WOE/IV/PSI analysis, decision-tree rule mining, and rule simulation via a fixed Python pipeline (scripts/run_pipeline.py). Replaces toad with pandas + scikit-learn. The agent orchestrates the pipeline and interprets outputs; it does NOT improvise algorithms. Use this skill when a user asks for credit-risk third-party data admission review, variable validity analysis, rule mining, rule simulation, or pre-go-live review materials. Every run produces a fixed, schema-validated artifact set in runs/<run_id>/. Traceability — each run is keyed by run_id, every variable/rule/strategy carries a stable feature_id/rule_id, every conclusion cites an evidence_id, and all decisions are appended to decision_log.csv.
 allowed-tools: Bash(python3:*) Bash(python:*) Bash(pip:*) Bash(pip3:*) Bash(ls:*) Bash(cat:*) Bash(head:*) Bash(wc:*)
 metadata:
   entry_prompts:
@@ -93,7 +93,7 @@ See [`references/confidence.md`](references/confidence.md). Highlights:
 
 ## Prohibitions
 
-See [`references/prohibitions.md`](references/prohibitions.md) for the full list (inherited from the original `sklearn-risk-analysis` skill). Notable mechanical enforcements:
+See [`references/prohibitions.md`](references/prohibitions.md) for the full list (inherited from the original `sklearn-risk-analysis-legacy` skill). Notable mechanical enforcements:
 
 - Pipeline refuses to load `toad`.
 - `stage_5_tree_rules` requires `decision_tree_rules.csv` *and* the `.dot` (PNG when graphviz is installed).

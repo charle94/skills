@@ -2,7 +2,7 @@
 
 A reproducible **pi-agent package** for credit-risk third-party data evaluation, rule mining, and rule simulation, built around `pandas` + `scikit-learn` (no `toad` dependency).
 
-This package is the productionized, deterministic, stage-by-stage version of the original `sklearn-risk-analysis` skill (preserved in the repository root). The agent **does not invent core algorithms**; it orchestrates a fixed Python pipeline whose artifact list and contracts are enforced by a workflow extension.
+This package is the productionized, deterministic, stage-by-stage version of the original `sklearn-risk-analysis-legacy` skill (preserved at repo root as `sklearn-risk-analysis.md`). The agent **does not invent core algorithms**; it orchestrates a fixed Python pipeline whose artifact list and contracts are enforced by a workflow extension.
 
 ## Architecture (4 layers)
 
@@ -119,6 +119,6 @@ pi-credit-risk/
 └── tests/
 ```
 
-## Relationship to the original `sklearn-risk-analysis` skill
+## Relationship to the original `sklearn-risk-analysis-legacy` skill
 
-This package is the **stable, reproducible incarnation** of `sklearn-risk-analysis` (kept at the repo root). The original is preserved as the methodology reference. The Python code blocks embedded there are now organized into `scripts/lib/` modules with the same function signatures and semantics, plus deterministic-output guarantees and stage-completeness enforcement.
+This package is the **stable, reproducible incarnation** of `sklearn-risk-analysis-legacy` (kept at repo root as `sklearn-risk-analysis.md`). The original is preserved as the methodology reference. The Python code blocks embedded there are now organized into `scripts/lib/` modules with the same function signatures and semantics, plus deterministic-output guarantees and stage-completeness enforcement.

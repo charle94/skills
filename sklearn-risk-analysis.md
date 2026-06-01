@@ -1,10 +1,24 @@
 ---
-name: sklearn-pandas-credit-risk
-description: Use pandas, numpy, scikit-learn, and graphviz as a toad-free replacement for credit risk third-party data evaluation, WOE/IV/PSI, decision-tree rule mining, and rule simulation.
+name: sklearn-risk-analysis-legacy
+description: >-
+  [DEPRECATED — superseded by the pi-credit-risk package; kept as methodology reference only].
+  Use when: a user explicitly wants the original single-file methodology for credit-risk third-party
+  data admission, variable validity (WOE/IV/KS/AUC), cross-period stability (PSI), decision-tree and
+  single/combined rule mining, or reject/review/reduce-limit rule simulation, AND does not need the
+  enforced staged pipeline. What it does: toad-free pandas+numpy+scikit-learn(+graphviz) evaluation and
+  rule-mining playbook with embedded reference code blocks. How: follow the staged Python blocks in this
+  document in order (no single CLI entrypoint). Output: per-stage CSV/JSON/Markdown under your chosen
+  output dir, ending in strategy_summary.md + confidence_evidence.csv. Trace: stable feature_id / bin_id /
+  rule_id / strategy_id linked via confidence_evidence.csv (evidence_id) and decision_log.csv.
+  For new work prefer pi-credit-risk (skills/sklearn-pandas-credit-risk).
 allowed-tools: Bash(python3:*) Bash(python:*) Bash(pip:*) Bash(pip3:*)
 ---
 
 # Pandas + Sklearn 信贷三方数据评估与规则挖掘平替方案
+
+> **⚠️ 已归档（DEPRECATED）**：本文件是原始单文件方法论参考，已被工程化、确定性、分阶段强约束的
+> **`pi-credit-risk`** 包（`pi-credit-risk/skills/sklearn-pandas-credit-risk`）取代。新任务请使用
+> `pi-credit-risk`；本文件仅作为算法与方法论参考保留，不再作为首选执行入口。
 
 ## 目标
 
