@@ -2,7 +2,7 @@
 
 A reproducible **pi-agent package** for credit-risk third-party data evaluation, rule mining, and rule simulation, built around `pandas` + `scikit-learn` (no `toad` dependency).
 
-This package is the productionized, deterministic, stage-by-stage version of the original `sklearn-risk-analysis` skill (preserved in the repository root). The agent **does not invent core algorithms**; it orchestrates a fixed Python pipeline whose artifact list and contracts are enforced by a workflow extension.
+This package is the productionized, deterministic, stage-by-stage version of the original `sklearn-risk-analysis-legacy` skill (preserved at repo root as `sklearn-risk-analysis.md`). The agent **does not invent core algorithms**; it orchestrates a fixed Python pipeline whose artifact list and contracts are enforced by a workflow extension.
 
 ## Architecture (4 layers)
 
@@ -85,6 +85,7 @@ runs/<run_id>/
 /cr-run  <run_id> 5                              # rule mining (tree + single-var + combo)
 /cr-run  <run_id> 6                              # simulation (observable + full population)
 /cr-run  <run_id> 7-8                            # summary + monitoring plan
+/cr-status <run_id>                              # read-only run state (status, next stage, missing artifacts)
 /cr-review <run_id>                              # manifest completeness audit
 /cr-report <run_id>                              # render strategy_summary.md
 ```
@@ -104,7 +105,7 @@ pi-credit-risk/
 │   ├── SKILL.md
 │   ├── references/{stages,inputs,outputs,confidence,prohibitions}.md
 │   └── templates/{run_config.template.json, strategy_summary.template.md}
-├── prompts/{cr-init,cr-run,cr-review,cr-report}.md
+├── prompts/{cr-init,cr-run,cr-status,cr-review,cr-report}.md
 ├── extensions/credit-risk-workflow.ts
 ├── schema/{run_config.schema.json, artifact_manifest.schema.json}
 ├── scripts/
@@ -118,6 +119,6 @@ pi-credit-risk/
 └── tests/
 ```
 
-## Relationship to the original `sklearn-risk-analysis` skill
+## Relationship to the original `sklearn-risk-analysis-legacy` skill
 
-This package is the **stable, reproducible incarnation** of `sklearn-risk-analysis` (kept at the repo root). The original is preserved as the methodology reference. The Python code blocks embedded there are now organized into `scripts/lib/` modules with the same function signatures and semantics, plus deterministic-output guarantees and stage-completeness enforcement.
+This package is the **stable, reproducible incarnation** of `sklearn-risk-analysis-legacy` (kept at repo root as `sklearn-risk-analysis.md`). The original is preserved as the methodology reference. The Python code blocks embedded there are now organized into `scripts/lib/` modules with the same function signatures and semantics, plus deterministic-output guarantees and stage-completeness enforcement.

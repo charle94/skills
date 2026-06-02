@@ -1,6 +1,6 @@
 # Prohibitions
 
-Inherited from the original `sklearn-risk-analysis` skill. Items marked with
+Inherited from the original `sklearn-risk-analysis-legacy` skill. Items marked with
 ✅ are enforced mechanically by the pipeline / extension; others are
 honor-system but mandatory.
 

@@ -1,11 +1,12 @@
 ---
 name: sklearn-pandas-credit-risk
-description: Stable, reproducible credit-risk third-party data evaluation, WOE/IV/PSI analysis, decision-tree rule mining, and rule simulation via a fixed Python pipeline (scripts/run_pipeline.py). Replaces toad with pandas + scikit-learn. The agent orchestrates the pipeline and interprets outputs; it does NOT improvise algorithms. Use this skill when a user asks for credit-risk third-party data admission review, variable validity analysis, rule mining, rule simulation, or pre-go-live review materials. Every run produces a fixed, schema-validated artifact set in runs/<run_id>/.
+description: Stable, reproducible credit-risk third-party data evaluation, WOE/IV/PSI analysis, decision-tree rule mining, and rule simulation via a fixed Python pipeline (scripts/run_pipeline.py). Replaces toad with pandas + scikit-learn. The agent orchestrates the pipeline and interprets outputs; it does NOT improvise algorithms. Use this skill when a user asks for credit-risk third-party data admission review, variable validity analysis, rule mining, rule simulation, or pre-go-live review materials. Every run produces a fixed, schema-validated artifact set in runs/<run_id>/. Traceability — each run is keyed by run_id, every variable/rule/strategy carries a stable feature_id/rule_id, every conclusion cites an evidence_id, and all decisions are appended to decision_log.csv.
 allowed-tools: Bash(python3:*) Bash(python:*) Bash(pip:*) Bash(pip3:*) Bash(ls:*) Bash(cat:*) Bash(head:*) Bash(wc:*)
 metadata:
   entry_prompts:
     - cr-init
     - cr-run
+    - cr-status
     - cr-review
     - cr-report
   os:
@@ -27,12 +28,13 @@ Third-party data admission evaluation, variable validity analysis, feature scree
 
 ## How the agent works
 
-The agent's job is split into **four verbs**: *initialize*, *run*, *review*, *report*. Each maps to a prompt template in `prompts/` and a script invocation.
+The agent's job is split into **four verbs**: *initialize*, *run*, *review*, *report* (plus a read-only *status* helper). Each maps to a prompt template in `prompts/` and a script invocation.
 
 | Verb | Command | What the agent does |
 |---|---|---|
 | Initialize | `/cr-init` → writes `runs/<run_id>/run_config.json` + scaffolds dir; calls `scripts/validate_inputs.py` |
 | Run | `/cr-run <run_id> <stages>` → calls `scripts/run_pipeline.py --config ... --stage <k>`; after each stage calls `scripts/validate_outputs.py` |
+| Status | `/cr-status <run_id>` → **read-only**; reports manifest status, completed stages, next expected stage, and missing artifacts (uses the `cr_status` tool) |
 | Review | `/cr-review <run_id>` → reads `manifest.json`, flags missing artifacts and stale stages |
 | Report | `/cr-report <run_id>` → calls `scripts/render_report.py`, then the agent fills narrative sections backed by evidence |
 
@@ -91,7 +93,7 @@ See [`references/confidence.md`](references/confidence.md). Highlights:
 
 ## Prohibitions
 
-See [`references/prohibitions.md`](references/prohibitions.md) for the full list (inherited from the original `sklearn-risk-analysis` skill). Notable mechanical enforcements:
+See [`references/prohibitions.md`](references/prohibitions.md) for the full list (inherited from the original `sklearn-risk-analysis-legacy` skill). Notable mechanical enforcements:
 
 - Pipeline refuses to load `toad`.
 - `stage_5_tree_rules` requires `decision_tree_rules.csv` *and* the `.dot` (PNG when graphviz is installed).

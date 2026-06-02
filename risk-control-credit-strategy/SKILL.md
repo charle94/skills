@@ -1,6 +1,19 @@
 ---
 name: risk-control-credit-strategy
-description: "Use when the user asks about credit / loan / consumer-finance risk strategy: cold-start launch playbooks, base credit-limit and quota sizing, risk-based limit adjustment with floors/caps/coefficients, post-loan dynamic limit management (increase / decrease / freeze / maintain), strategy tuning by risk × DTI cell, vintage / cohort analysis, portfolio monitoring (PSI, CSI, KPI alerts), champion-vs-challenger pre-rollout simulation (E[Loss] / E[Revenue] / E[Profit]), policy versioning and rollback, or causal effect evaluation (A/B, DiD, PSM, IV) of a past policy change. Runs a schema-validated, structured-logged Python pipeline (`scripts/analysis_pipeline.py`) with 9 modes plus a frozen-policy snapshot store (`policies/`) and emits decision-ready artifacts (analysis_report.md, run_summary.json with policy_readiness, validation_report.json, run_metadata.json, pipeline.log, per-mode CSVs)."
+description: >-
+  触发（Use when）：用户问到信贷 / 贷款 / 消费金融的风控策略——冷启动上线、初始额度/敞口测算、
+  风险化额度调整（floor/cap/系数）、贷后动态额度管理（提额/降额/冻结/维持）、按 risk×DTI 单元的策略调优、
+  vintage/账龄分析、组合监控（PSI/CSI/KPI 预警）、上线前 champion-vs-challenger 模拟、策略版本化与回滚、
+  或对历史策略变更的因果效果评估（A/B、DiD、PSM、IV）。
+  能力（What）：在 affordability/敞口/合规/运营护栏下，输出可决策的风险调整后收益策略（非最低风险）。
+  入口（How）：单一 CLI `python3 scripts/analysis_pipeline.py --mode <mode>`，mode ∈ {base_limit,
+  risk_adjustment, dynamic_adjustment, strategy_tuning, vintage_analysis, portfolio_monitoring,
+  simulation, causal_evaluation, full_limit_strategy}；纯方案场景说 'cold_start'（仅出 launch plan，
+  详见 `cold-start.md` 子模块）。
+  产出（Output）：`analysis_output/` 下的 analysis_report.md、run_summary.json（含 policy_readiness）、
+  validation_report.json、run_metadata.json、pipeline.log、各 mode 的 CSV。
+  追溯（Trace）：每次运行有唯一 `run_id`（run_metadata.json/pipeline.log），冻结策略存 `policies/` 供审计与回滚。
+  细节见 `ARCHITECTURE.md` 与各模块 `*.md`。
 argument-hint: "State (1) product/lifecycle stage [pre-launch | pilot | scaling | mature | remediation], (2) population [new applicants | approved users | existing accounts | rejected | campaign target], (3) decision unit [approval | amount | pricing | increase | decrease | freeze | evaluation], (4) objective metric [approval_rate | bad_rate | NIM | profit | retention | …], (5) available columns and known constraints (regulatory cap, product cap, min line, risk appetite), and (6) which mode you want — one of: base_limit, risk_adjustment, dynamic_adjustment, strategy_tuning, vintage_analysis, portfolio_monitoring, simulation, causal_evaluation, full_limit_strategy — or say 'cold_start' for a launch plan only."
 user-invocable: true
 metadata:
@@ -81,6 +94,8 @@ Use this checklist on every user request — in order — before producing an an
 | "Will this proposed config improve profit / loss vs. current production?" | `simulation` (needs `--challenger-config-path`) | `ARCHITECTURE.md` §3.1 |
 | "Did our previous policy change actually cause the improvement?" | `causal_evaluation` | `causal-inference.md` |
 | Full new-applicant flow (base_limit + risk_adjustment combined) | `full_limit_strategy` | `limit-calculation.md` + `risk-adjustment.md` |
+
+> **Cold-start scope note.** The `cold-start` path here produces a **launch plan only** (no script), using this skill's `cold-start.md` module. If the user instead needs an **executable** cold-start workflow that emits artifacts (`output/cold_start/`, rule scorecard, grey-launch plan, monitoring plan), route to the standalone repo-root **`cold-start-credit-risk`** skill (`cold-start.md` at the repository root).
 
 If the user wants to ship a policy change, the **canonical pre-rollout sequence** is:
 
@@ -165,14 +180,16 @@ Every pipeline run gets a unique `run_id`, writes `pipeline.log` and `run_metada
 
 ### Champion / Challenger simulation (`scripts/simulation.py`)
 
-Before recommending any policy change, run `simulation` mode. It executes the current production config (champion) and the proposed config (challenger) on the **same population** and reports E[Loss], E[Revenue], E[Profit], approval-rate delta, floor/cap hit-rate delta, and a recommendation. Default rejection rules:
+Before recommending any policy change, run `simulation` mode. It executes the current production config (champion) and the proposed config (challenger) on the **same population** and reports E[Loss], E[Revenue], E[Profit], approval-rate delta, floor/cap hit-rate delta, **risk-adjusted KPIs** (portfolio expected-loss rate `EL/exposure`, profit margin `profit/revenue`, return on exposure `profit/exposure`), and a recommendation. Default rejection rules:
 
 - challenger reduces expected profit while champion is profitable → **reject**;
 - challenger raises expected loss by > 20 % → **reject**;
 - challenger drops approval rate by > 10 pp → **reject**;
-- challenger raises affordability-block rate by > 5 pp → **investigate**.
+- challenger's portfolio expected-loss rate exceeds the configured risk appetite (`simulation_economics.max_portfolio_loss_rate`, opt-in) → **reject**;
+- challenger raises affordability-block rate by > 5 pp → **investigate**;
+- challenger's return on exposure falls while its loss rate rises (possible adverse selection) → **investigate**.
 
-These thresholds live in `simulation._make_simulation_decision`.
+These thresholds live in `simulation._make_simulation_decision`. Economic assumptions and the risk-appetite ceiling are configurable under the `simulation_economics` section of the config JSON (`interest_rate`, `lgd`, `op_cost_ratio`, `default_utilization_rate`, `max_portfolio_loss_rate`).
 
 ### Policy versioning (`scripts/policy_versioning.py`, `policies/`)
 
