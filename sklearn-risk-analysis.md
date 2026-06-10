@@ -7,7 +7,7 @@ description: >-
   single/combined rule mining, or reject/review/reduce-limit rule simulation, AND does not need the
   enforced staged pipeline. What it does: toad-free pandas+numpy+scikit-learn(+graphviz) evaluation and
   rule-mining playbook with embedded reference code blocks. How: follow the staged Python blocks in this
-  document in order (no single CLI entrypoint). Output: per-stage CSV/JSON/Markdown under your chosen
+  document in order, or call the run_pipeline orchestrator. Output: per-stage CSV/JSON/Markdown under your chosen
   output dir, ending in strategy_summary.md + confidence_evidence.csv. Trace: stable feature_id / bin_id /
   rule_id / strategy_id linked via confidence_evidence.csv (evidence_id) and decision_log.csv.
   For new work prefer pi-credit-risk (skills/sklearn-pandas-credit-risk).
@@ -16,17 +16,11 @@ allowed-tools: Bash(python3:*) Bash(python:*) Bash(pip:*) Bash(pip3:*)
 
 # Pandas + Sklearn 信贷三方数据评估与规则挖掘平替方案
 
-> **⚠️ 已归档（DEPRECATED）**：本文件是原始单文件方法论参考，已被工程化、确定性、分阶段强约束的
-> **`pi-credit-risk`** 包（`pi-credit-risk/skills/sklearn-pandas-credit-risk`）取代。新任务请使用
-> `pi-credit-risk`；本文件仅作为算法与方法论参考保留，不再作为首选执行入口。
+> **⚠️ 已归档（DEPRECATED）**：新任务请使用 **`pi-credit-risk`** 包（`pi-credit-risk/skills/sklearn-pandas-credit-risk`）；本文件仅作为算法与方法论参考保留。
 
-## 目标
+## 目标与适用任务
 
-使用本 skill 时，agent 必须按信贷风控流程完成三方数据评估、规则挖掘、规则制定、规则模拟和可追溯交付。最终结果不能只给结论，必须给出支撑结论的样本口径、变量证据、规则证据、跨期稳定性、业务解释、置信等级和决策日志。本 skill 是 `toad-credit-risk` 的 pandas + scikit-learn 平替版本：除代码实现不依赖 toad 外，约束条件、中间输出和交付要求必须与 toad 版本保持一致。
-
-## 适用任务
-
-适用于以下任务：三方数据准入评估、变量有效性分析、特征筛选、自动/人工分箱、WOE/IV/KS/AUC/PSI 分析、评分卡辅助分析、单变量规则挖掘、组合规则挖掘、拒绝/审核/降额策略模拟、规则上线前评审材料生成。
+按信贷风控流程完成三方数据评估、规则挖掘、规则制定、规则模拟和可追溯交付：结论必须附带样本口径、变量/规则证据、跨期稳定性、业务解释、置信等级和决策日志。适用于三方数据准入评估、变量有效性分析（WOE/IV/KS/AUC/PSI）、特征筛选与分箱、单变量/组合规则挖掘、拒绝/审核/降额策略模拟、上线前评审材料生成。本 skill 是 `toad-credit-risk` 的 pandas + scikit-learn 平替版本，约束条件与交付要求与 toad 版本保持一致。
 
 ## sklearn/pandas 环境约束
 
@@ -347,7 +341,7 @@ def outlier_summary(df, feature_cols):
 
 ## 阶段 2：分箱、WOE、IV
 
-数值变量优先使用 `qcut` 等频分箱；类别变量保留 Top N 类别，其余归为 `OTHER`；缺失统一为 `MISSING`。必须输出每个箱的好坏样本、坏比例、WOE、IV 分量和 lift。分箱规则保存为 `bin_rules.json`，结构要包含 `variable_type`、类型、切点/标签/类别映射，确保 OOT 和未来样本复用同一分箱；逐箱明细保存为 `bin_detail.csv`，WOE 映射保存为 `woe_rules.json`，变量汇总进入 `feature_quality.csv`。数值分箱输出必须是有序 `pd.Categorical`，顺序为 `MISSING`、按区间边界升序排列的区间、`SPECIAL`，单调性检查和合并必须复用该顺序，不得按字符串排序。调用顺序必须是：`build_bin_rules` -> `apply_bin_rules(df[list(bin_rules.keys())], bin_rules)` -> `enforce_monotonic_bins(df, binned, target, bin_rules)` -> `build_woe_iv(df_train, 'target_col_name', binned, feature_cols)`；如单调性不满足，优先业务解释，无法解释时合并相邻数值分箱并输出 `bin_merge_log.csv`。
+数值变量优先 `qcut` 等频分箱；类别变量保留 Top N，其余归 `OTHER`；缺失统一为 `MISSING`。数值分箱输出必须是有序 `pd.Categorical`（顺序：`MISSING` → 区间升序 → `SPECIAL`），单调性检查与合并复用该顺序。调用顺序固定为 `build_bin_rules` -> `apply_bin_rules` -> `enforce_monotonic_bins` -> `build_woe_iv`；单调性不满足时优先业务解释，无法解释则合并相邻分箱并输出 `bin_merge_log.csv`。分箱规则（含 `variable_type`、切点/类别映射）保存为 `bin_rules.json` 供 OOT 与未来样本复用；逐箱明细输出 `bin_detail.csv`，WOE 映射输出 `woe_rules.json`。
 
 ```python
 def bin_numeric_series(s, bins=10, special_values=None):
@@ -713,7 +707,7 @@ def build_feature_drop_reason(quality_df=None, leakage_df=None, corr_df=None, ps
 
 ## 阶段 5：决策树规则挖掘与 Graphviz 图片
 
-决策树输入必须优先使用分箱后的整数编码，而不是 WOE 值，保证树规则能还原为业务区间。`render_tree_graphviz` 节点必须按 `bad_rate/overall_bad_rate` 上色（绿 → 红，叶子加粗），且 label 中的 `\n` 必须以单反斜杠形式写入 `.dot`（不要再做反斜杠转义），否则 Graphviz 不会换行。数值分箱编码必须沿用有序分箱顺序；无序分类变量使用标签编码时，树分裂中的 `<=` 只表示编码集合切分，不代表类别有自然大小关系。规则解释必须通过 `decode_condition` 还原为类别集合，并提示该限制；高基数分类应先降维为 Top N + `OTHER`，如追求更高规则质量，可另行对比 OneHot 编码候选规则。每个叶子节点输出一条候选单规则，必须包含正负样本数、坏比例、触碰率、lift、编码规则和 `rule_readable` 业务可读规则。
+决策树输入必须使用分箱后的整数编码（而非 WOE 值），保证树规则能还原为业务区间：数值分箱沿用有序分箱顺序；无序分类变量的 `<=` 切分只代表编码集合，必须通过 `decode_condition` 还原为类别集合并提示该限制。每个叶子输出一条候选规则，必须含正负样本数、触碰率、坏比例、lift 和 `rule_readable` 业务可读规则。`render_tree_graphviz` 节点按 `bad_rate/overall_bad_rate` 上色（绿 → 红，叶子加粗），label 中 `\n` 以单反斜杠写入 `.dot`。
 
 ```python
 def label_encode_bins(binned, categorical_cols=None):
@@ -1115,7 +1109,7 @@ def mine_rule_combinations(df, candidate_rule_ids, rule_masks, target,
             (result['hit_rate'] >= min_hit_rate) &
             (result['hit_bad_count'] >= min_bad_count) &
             (result['lift'] >= min_lift)
-        ].sort_values(['lift', 'bad_rate'], ascending=[False, False]).reset_index(drop=True)
+        ].sort_values(['lift', 'hit_bad_rate'], ascending=[False, False]).reset_index(drop=True)
     return result
 ```
 
@@ -1126,7 +1120,7 @@ def mine_rule_combinations(df, candidate_rule_ids, rule_masks, target,
 - `simulate_rule` / `simulate_combined_rules`：基于可观测样本，输出真实命中坏率、lift、捕获坏样本率，用于评估规则区分力。
 - `simulate_rule_full_population`：基于全量样本（observable + rejected），用 reject inference 估算被拒客户的坏率。优先按用户提供的 `segment_lift_map`（如不同来源/客群的历史 lift）映射；未提示可用字段或分层时，统一对历史被拒客户使用默认 `rejected_lift=1.5`，用于评估规则对真实通过率与全量坏率的影响。
 
-两套模拟结果分别落到 `rule_simulation.csv` 与 `rule_simulation_full.csv`，禁止只输出其一。
+两套模拟结果分别落到 `rule_simulation.csv` 与 `rule_simulation_full.csv`，禁止只输出其一。模拟至少覆盖 train/test/oot 总体、按月、按关键客群/产品/渠道分层（渠道、产品、地区、客群类型、新老客、额度区间等）；如数据缺少分层字段，必须在 `strategy_summary.md` 说明无法分层验证的限制。
 
 ```python
 def build_rule_masks(df, rules):
@@ -1299,6 +1293,9 @@ def simulate_combined_rules(df, rule_masks, target, selected_rule_ids=None, stra
 def optimize_strategy_rules(df, candidate_rules, rule_masks, target, max_reject_rate=0.2, max_pass_bad_rate=None):
     """Greedily select rules that maximise lift while satisfying reject-rate and pass-bad-rate constraints.
 
+    When max_pass_bad_rate is None, defaults to baseline_bad_rate * 1.2; set it
+    explicitly per business target in real use.
+
     Returns
     -------
     strategy_rules_df : DataFrame
@@ -1366,13 +1363,9 @@ def simulate_rules_by_segment(df, target, segment_cols, rule_masks):
     return pd.DataFrame(rows)
 ```
 
-`optimize_strategy_rules` 返回 `(strategy_rules_df, simulation_df)` 两个 DataFrame：前者对应 `strategy_rules.csv`，后者记录每步累加后的模拟结果；在未传 `max_pass_bad_rate` 时默认使用 `baseline_bad_rate * 1.2` 作为通过样本坏账率容忍上限，实际使用时应按业务目标显式设置。
-
 ## 阶段 6.1：瀑布流评估
 
-按业务优先级顺序顺序叠加规则，每步计算当前策略总体指标及该步新增的增量命中与增量坏样本。必须在 train/test/OOT 三个集合上分别执行并合并输出，便于对比跨期一致性。若某步 OOT 增量 lift 明显低于 train，需在 `decision_log.csv` 记录风险并在 `strategy_summary.md` 说明。
-
-与阶段 6 同样要求：可观测样本瀑布流（`build_waterfall_simulation` / `waterfall_cross_set` → `waterfall_simulation.csv`、`waterfall_comparison.csv`）必须配套输出**全量样本瀑布流** `build_waterfall_simulation_full_population` → `waterfall_simulation_full.csv`，对历史被拒客户用 `rejected_lift`（默认 1.5，或 `segment_lift_map`）做 reject inference，给出每一步累加后的真实拒绝率、全量通过坏率与增量贡献，避免离线评估与上线后真实通过率口径不一致。
+按业务优先级顺序叠加规则，每步计算累计指标与增量命中/增量坏样本，在 train/test/OOT 上分别执行并合并输出；若某步 OOT 增量 lift 明显低于 train，须记入 `decision_log.csv` 并在 `strategy_summary.md` 说明。与阶段 6 同样要求双口径：可观测瀑布流（`build_waterfall_simulation` / `waterfall_cross_set` → `waterfall_simulation.csv`、`waterfall_comparison.csv`）必须配套全量瀑布流（`build_waterfall_simulation_full_population` → `waterfall_simulation_full.csv`，含 reject inference 的累积拒绝率与全量通过坏率）。
 
 ```python
 def build_waterfall_simulation(df, ordered_rule_ids, rule_masks, target,
@@ -1537,8 +1530,6 @@ def build_confidence_evidence(evidence_id, object_type, object_id, metric_name,
     }
 ```
 
-规则模拟必须至少覆盖 train/test/oot 总体、按月、按关键客群/产品/渠道分层。常见分层字段包括渠道、产品、地区、客群类型、新老客、额度区间；如数据没有这些字段，必须在 `strategy_summary.md` 中说明无法分层验证的限制。
-
 ## 阶段 8：上线监控计划
 
 上线前必须给出灰度与监控口径，不得只给离线规则结论。
@@ -1565,6 +1556,212 @@ def build_monitoring_plan(rule_ids, rule_variables=None):
     return pd.DataFrame(rows)
 ```
 
+## 端到端执行骨架
+
+`run_pipeline` 串联阶段 0-8 并落盘全部交付文件，是写正式脚本时的默认入口。可按任务调整参数与阈值，但不得跳过阶段、省略产出文件或 `decision_log`。`strategy_summary.md` 由 agent 按「总结报告模板」结合各 CSV 撰写，不在此函数内自动生成。
+
+```python
+def snapshot_environment():
+    import sys
+    import sklearn
+    info = {'python': sys.version, 'pandas': pd.__version__, 'numpy': np.__version__, 'sklearn': sklearn.__version__}
+    try:
+        import graphviz
+        info['graphviz'] = getattr(graphviz, '__version__', 'unknown')
+    except Exception as exc:
+        info['graphviz'] = 'IMPORT_FAILED: %s' % exc
+    return info
+
+
+def run_pipeline(df, target, output_dir, id_col=None, time_col=None,
+                 exclude_cols=None, field_meta=None, special_values=None,
+                 segment_cols=None, max_reject_rate=0.2, max_pass_bad_rate=None,
+                 rejected_lift=1.5, segment_lift_map=None, segment_lift_col=None):
+    """端到端骨架：串联阶段 0-8，落盘全部交付文件。
+
+    df 为全量样本（可观测 + 历史被拒，被拒行 target 为空）。
+    """
+    ensure_dir(output_dir)
+    out = lambda name: os.path.join(output_dir, name)
+    log_path = out('decision_log.csv')
+
+    # ---- 阶段 0：口径、环境、样本切分 ----
+    save_json(snapshot_environment(), out('environment.json'))
+    observable, rejected = split_observable_sample(df, target)
+    validate_binary_target(observable, target)
+    observable, split_log = split_samples(observable, target, time_col=time_col)
+    split_log.to_csv(out('sample_split_log.csv'), index=False)
+    sample_profile(observable, target, time_col).to_csv(out('sample_profile.csv'), index=False)
+    feature_cols = infer_feature_cols(observable, target, id_col, time_col, exclude_cols)
+    save_json({'target': target, 'id_col': id_col, 'time_col': time_col,
+               'exclude_cols': sorted(set(exclude_cols or [])), 'feature_cols': feature_cols,
+               'observable_count': len(observable), 'rejected_count': len(rejected),
+               'rejected_lift': rejected_lift}, out('run_config.json'))
+    log_decision(log_path, 'stage0', 'sample_split', 'fixed',
+                 'observable=%d rejected=%d' % (len(observable), len(rejected)),
+                 output_files='sample_split_log.csv,sample_profile.csv')
+
+    # ---- 阶段 0.5：字段可得性与泄露审计 ----
+    audit = audit_fields(feature_cols, field_meta)
+    audit.to_csv(out('field_audit.csv'), index=False)
+    audit[audit['leakage_flag']].to_csv(out('leakage_audit.csv'), index=False)
+    feature_cols = audit.loc[audit['decision'] == 'keep', 'feature'].tolist()
+    log_decision(log_path, 'stage0.5', 'field_audit', 'keep=%d' % len(feature_cols),
+                 'dropped leakage/post-loan fields', output_files='field_audit.csv,leakage_audit.csv')
+
+    train = get_sample(observable, label='train')
+
+    # ---- 阶段 1：数据质量 ----
+    quality = data_quality(train, feature_cols, special_values)
+    quality.to_csv(out('data_quality.csv'), index=False)
+    outlier_summary(train, feature_cols).to_csv(out('outlier_summary.csv'), index=False)
+    feature_cols = quality.loc[(quality['is_constant'] == 0) & (quality['missing_rate'] < 0.9), 'feature'].tolist()
+    log_decision(log_path, 'stage1', 'data_quality', 'keep=%d' % len(feature_cols),
+                 'dropped constant / missing_rate>=0.9', output_files='data_quality.csv')
+
+    # ---- 阶段 2：分箱、单调性、WOE/IV ----
+    bin_rules = build_bin_rules(train, feature_cols, special_values=special_values)
+    binned_train = apply_bin_rules(train[feature_cols], bin_rules)
+    binned_train, bin_rules, merge_log = enforce_monotonic_bins(train[feature_cols], binned_train, train[target], bin_rules)
+    merge_log.to_csv(out('bin_merge_log.csv'), index=False)
+    save_json(bin_rules, out('bin_rules.json'))
+    bin_detail, iv_summary = build_woe_iv(train, target, binned_train, feature_cols)
+    bin_detail.to_csv(out('bin_detail.csv'), index=False)
+    save_json(woe_rules_to_json(bin_detail), out('woe_rules.json'))
+    monotonicity_check(bin_detail).to_csv(out('monotonicity_check.csv'), index=False)
+
+    # 训练集分箱规则统一应用到可观测/全量样本（含历史被拒）
+    binned_obs = apply_bin_rules(observable[feature_cols], bin_rules)
+    binned_full = apply_bin_rules(df[feature_cols], bin_rules)
+
+    # ---- 阶段 3：PSI（复用训练集分箱规则）----
+    binned_test = binned_obs.loc[observable.index[observable['sample_type'] == 'test']]
+    binned_oot = binned_obs.loc[observable.index[observable['sample_type'] == 'oot']]
+    psi_summary, psi_detail = psi_by_bins(binned_train, binned_oot, feature_cols, binned_test)
+    psi_summary.to_csv(out('psi_table.csv'), index=False)
+    psi_detail.to_csv(out('bin_psi_detail.csv'), index=False)
+
+    # ---- 阶段 4：KS/AUC、相关性、剔除汇总 ----
+    woe_train = apply_woe_transform(binned_train, bin_detail)
+    feature_quality_from_woe(woe_train, train[target], iv_summary).to_csv(out('feature_quality.csv'), index=False)
+    corr = feature_correlation(woe_train, iv_summary)
+    corr.to_csv(out('feature_correlation.csv'), index=False)
+    build_feature_drop_reason(quality, audit, corr, psi_summary).to_csv(out('feature_drop_reason.csv'), index=False)
+
+    # ---- 阶段 5：决策树规则挖掘 ----
+    categorical_cols = [c for c in feature_cols if bin_rules[c]['type'] == 'categorical']
+    encoded_train, mappings = label_encode_bins(binned_train, categorical_cols=categorical_cols)
+    tree = fit_rule_tree(encoded_train, train[target])
+    tree_rules = score_tree_rules_with_action(
+        extract_tree_single_rules(tree, list(encoded_train.columns), train[target], mappings))
+    tree_rules.to_csv(out('decision_tree_rules.csv'), index=False)
+    render_tree_graphviz(tree, list(encoded_train.columns), train[target], out('decision_tree'))
+    encoded_full = apply_label_encode(binned_full, mappings)
+    tree_masks_full = build_rule_masks(encoded_full, tree_rules)
+
+    # ---- 阶段 5.1：单变量规则挖掘与跨集评估 ----
+    sv_rules = extract_single_var_rules(train, binned_train, target, feature_cols, bin_detail)
+    sv_rules.to_csv(out('single_rule_candidates.csv'), index=False)
+    evaluate_single_var_rules_cross_set(observable, binned_obs, sv_rules, target).to_csv(
+        out('single_var_rule_eval.csv'), index=False)
+    sv_candidates = filter_rule_candidates(sv_rules)
+    sv_masks_full = build_bin_masks(binned_full, sv_candidates)
+
+    all_masks_full = dict(tree_masks_full)
+    all_masks_full.update(sv_masks_full)
+    obs_masks = {rid: m.loc[observable.index] for rid, m in all_masks_full.items()}
+    rule_overlap_matrix(obs_masks).to_csv(out('rule_overlap_matrix.csv'), index=False)
+
+    # ---- 阶段 5.2：多规则组合挖掘 ----
+    candidate_ids = (tree_rules.loc[tree_rules['action'] != 'pass_observe', 'rule_id'].tolist()
+                     + sv_candidates['rule_id'].tolist())
+    mine_rule_combinations(observable, candidate_ids, obs_masks, target).to_csv(
+        out('rule_combination_candidates.csv'), index=False)
+
+    # ---- 阶段 6：策略制定与双口径模拟 ----
+    candidates = pd.concat([tree_rules, sv_candidates], ignore_index=True)
+    candidates = candidates[candidates['rule_id'].isin(candidate_ids)]
+    train_masks = {rid: m.loc[train.index] for rid, m in all_masks_full.items()}
+    strategy_rules, _ = optimize_strategy_rules(train, candidates, train_masks, target,
+                                                max_reject_rate=max_reject_rate,
+                                                max_pass_bad_rate=max_pass_bad_rate)
+    strategy_rules.to_csv(out('strategy_rules.csv'), index=False)
+    selected_ids = strategy_rules['rule_id'].tolist()
+    selected_obs = {rid: obs_masks[rid] for rid in selected_ids}
+    selected_full = {rid: all_masks_full[rid] for rid in selected_ids}
+    log_decision(log_path, 'stage6', 'strategy', 'selected=%d' % len(selected_ids),
+                 'greedy under reject-rate/pass-bad-rate constraints', output_files='strategy_rules.csv')
+
+    rule_sim_rows = []
+    strategy_sims = {}
+    for seg in ['train', 'test', 'oot']:
+        seg_df = observable[observable['sample_type'] == seg]
+        for rid in selected_ids:
+            rule_sim_rows.append(simulate_rule(seg_df, obs_masks[rid].loc[seg_df.index], target,
+                                               rule_id=rid, segment=seg))
+        seg_masks = {rid: selected_obs[rid].loc[seg_df.index] for rid in selected_ids}
+        strategy_sims[seg] = simulate_combined_rules(seg_df, seg_masks, target,
+                                                     selected_rule_ids=selected_ids, segment=seg)
+    pd.DataFrame(rule_sim_rows).to_csv(out('rule_simulation.csv'), index=False)
+    pd.DataFrame(list(strategy_sims.values())).to_csv(out('strategy_level_simulation.csv'), index=False)
+    simulate_rules_by_month(observable, target, time_col, selected_obs).to_csv(
+        out('monthly_rule_simulation.csv'), index=False)
+    simulate_rules_by_segment(observable, target, segment_cols or [], selected_obs).to_csv(
+        out('segment_rule_simulation.csv'), index=False)
+    simulate_rules_full_population_by_month(
+        df, target, time_col, selected_full, rejected_lift=rejected_lift,
+        segment_lift_map=segment_lift_map, segment_col=segment_lift_col).to_csv(
+        out('rule_simulation_full.csv'), index=False)
+    baseline = simulate_combined_rules(observable, selected_obs, target, selected_rule_ids=[],
+                                       strategy_id='baseline')
+    after = simulate_combined_rules(observable, selected_obs, target,
+                                    selected_rule_ids=selected_ids, strategy_id='strategy')
+    compare_strategy_simulations(baseline, after, 'baseline', 'strategy').to_csv(
+        out('strategy_comparison.csv'), index=False)
+
+    # ---- 阶段 6.1：瀑布流（可观测 + 全量）----
+    build_waterfall_simulation(observable, selected_ids, selected_obs, target).to_csv(
+        out('waterfall_simulation.csv'), index=False)
+    waterfall_cross_set(observable, selected_ids, selected_obs, target).to_csv(
+        out('waterfall_comparison.csv'), index=False)
+    build_waterfall_simulation_full_population(
+        df, selected_ids, selected_full, target, rejected_lift=rejected_lift,
+        segment_lift_map=segment_lift_map, segment_col=segment_lift_col).to_csv(
+        out('waterfall_simulation_full.csv'), index=False)
+
+    # ---- 阶段 7：置信证据 ----
+    sim_df = pd.DataFrame(rule_sim_rows)
+    psi_map = dict(zip(psi_summary['feature'], psi_summary['train_oot_psi']))
+    rules_map = candidates.set_index('rule_id')
+    evidence_rows = []
+    for i, rid in enumerate(selected_ids):
+        seg_sims = {seg: sim_df[(sim_df['rule_id'] == rid) & (sim_df['segment'] == seg)].iloc[0]
+                    for seg in ['train', 'test', 'oot']}
+        rule_vars = str(rules_map.loc[rid].get('rule_variables', '')).split(',')
+        rule_psi = max([psi_map.get(v, 0.0) for v in rule_vars if v] or [0.0])
+        confidence = assign_confidence(seg_sims['train'], seg_sims['oot'], psi_value=rule_psi)
+        evidence_rows.append(build_confidence_evidence(
+            'EV%05d' % (i + 1), 'rule', rid, 'lift',
+            float(seg_sims['train']['lift']), float(seg_sims['test']['lift']),
+            float(seg_sims['oot']['lift']),
+            threshold=1.5, pass_flag=float(seg_sims['oot']['lift']) >= 1.5,
+            confidence=confidence, reason='cross-set lift with max member-variable PSI=%.4f' % rule_psi,
+            source_file='rule_simulation.csv'))
+    pd.DataFrame(evidence_rows).to_csv(out('confidence_evidence.csv'), index=False)
+    log_decision(log_path, 'stage7', 'evidence', 'built', 'one lift evidence per selected rule',
+                 output_files='confidence_evidence.csv')
+
+    # ---- 阶段 8：监控计划 ----
+    rule_variables = {rid: str(rules_map.loc[rid].get('rule_variables', '')).split(',')
+                      for rid in selected_ids if rid in rules_map.index}
+    build_monitoring_plan(selected_ids, rule_variables).to_csv(out('monitoring_plan.csv'), index=False)
+
+    return {'feature_cols': feature_cols, 'bin_rules': bin_rules, 'bin_detail': bin_detail,
+            'candidates': candidates, 'strategy_rules': strategy_rules,
+            'selected_rule_ids': selected_ids, 'rule_masks_full': all_masks_full,
+            'strategy_sims': strategy_sims, 'evidence': pd.DataFrame(evidence_rows)}
+```
+
 ## 总结报告模板
 
 `strategy_summary.md` 必须包含：
@@ -1589,7 +1786,7 @@ def build_monitoring_plan(rule_ids, rule_variables=None):
 ```text
 run_config.json
 environment.json
-sample_profile.csv          # data_detect.csv 已统一替换为 sample_profile.csv
+sample_profile.csv
 sample_split_log.csv
 field_audit.csv
 leakage_audit.csv
@@ -1630,20 +1827,10 @@ strategy_summary.md
 
 ## 禁止事项
 
-- 不得使用贷后字段、结果字段、人工审批结论等泄露变量。
-- 不得只凭 IV、单期坏账率或单个 lift 制定拒绝规则。
-- 不得上线样本占比过小、坏样本数过少、跨期不稳定的强拒绝规则。
-- 不得隐藏剔除原因、调箱原因、规则阈值来源或模拟不利结果。
+- 泄露与样本口径：不得使用贷后字段、结果字段、人工审批结论等泄露变量；不得把 `target` 为空的样本（历史被拒/无表现）混入变量评估、WOE/IV、KS/AUC、PSI、决策树挖掘，必须先用 `split_observable_sample` 隔离。
+- 规则制定门槛：不得只凭 IV、单期坏账率或单个 lift 制定拒绝规则；不得上线样本占比过小、坏样本数过少、跨期不稳定的强拒绝规则；不得跳过 `evaluate_single_var_rules_cross_set` 跨集评估直接进入组合挖掘，不稳定的单变量规则不得进入组合候选。
+- 口径一致性：不得对 train/OOT 分别重新分箱后计算 PSI，必须复用训练集分箱规则；不得在 test/OOT 上重新调用 `label_encode_bins`，必须用训练集 `mappings` 通过 `apply_label_encode` 统一编码；不得用 WOE 数值作为业务规则表达式，决策树规则必须能还原为分箱标签或业务区间。
+- 双口径模拟：不得只输出可观测样本的 `rule_simulation.csv`/`waterfall_simulation.csv` 而省略对应的 `*_full.csv`（含 reject inference，未提示字段/分层时默认 `lift=1.5`）；瀑布流必须逐步记录 `incremental_hit`、`incremental_bad`、`incremental_captured_bad_rate`，不得只给最终步骤结论。
+- 可追溯交付：不得隐藏剔除原因、调箱原因、规则阈值来源或模拟不利结果；不得在 `confidence_evidence.csv` 留空 `train_value`/`test_value`/`oot_value` 任意一列；不得在未完成字段泄露审计、OOT/按月验证、分层模拟和监控计划时给出上线建议。
+- 决策树输出：不得只输出树图片而不输出单规则表；图中节点不得缺失正负样本数、触碰率、坏比例或 lift，且须按 `bad_rate/overall_bad_rate` 着色；节点 label 中的 `\n` 必须以单反斜杠写入 `.dot`，不得二次转义。
 - 不得依赖 toad。
-- 不得只输出决策树图片而不输出单规则表。
-- 不得让图中节点缺失正负样本数、触碰率、坏比例或 lift。
-- 不得在未完成字段泄露审计、OOT/按月验证、分层模拟和监控计划时给出上线建议。
-- 不得用 WOE 数值作为业务规则表达式；决策树规则必须能还原为分箱标签或业务区间。
-- 不得对 train/OOT 分别重新分箱后计算 PSI；必须复用训练集分箱规则。
-- 不得跳过单变量规则评估直接进入组合挖掘；单变量规则必须先经过 `evaluate_single_var_rules_cross_set` 跨集评估，不稳定的单变量规则不得进入组合候选。
-- 不得在 `confidence_evidence.csv` 中留空 `train_value`/`test_value`/`oot_value` 三列中的任意一列；三列均缺失的条目视为无效证据，不能支撑上线结论。
-- 不得仅输出瀑布流最终步骤结论而省略逐步增量数据；`waterfall_simulation.csv` 必须记录每一步 `incremental_hit`、`incremental_bad`、`incremental_captured_bad_rate`，且必须同时输出 `waterfall_simulation_full.csv`（含 reject inference 的全量累积拒绝率与增量）。
-- 不得在 test/OOT 上重新调用 `label_encode_bins`；必须使用训练集的 `mappings` 通过 `apply_label_encode` 统一编码，避免分箱整数码不一致导致规则阈值错位。
-- 不得把 `target` 为空的样本（历史被拒/无表现）混入变量评估、WOE/IV、KS/AUC、PSI、决策树挖掘；必须先用 `split_observable_sample` 隔离。
-- 不得只输出可观测样本的 `rule_simulation.csv` 而省略 `rule_simulation_full.csv`；全量样本通过率与被拒客户 reject inference（未提示字段/分层时默认 `lift=1.5`）必须落表。
-- 不得使用 `dot_escape` 等会把 `\n` 二次转义的写法生成决策树 `.dot`；节点 label 中的 `\n` 必须以单反斜杠形式写入文件，且节点要按 `bad_rate/overall_bad_rate` 着色。
