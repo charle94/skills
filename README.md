@@ -1,35 +1,125 @@
 # skills
 
-信贷风控策略技能集合。本仓库为 agent 提供一组**可执行、可追溯**的信贷风控技能，覆盖冷启动、
-额度策略、三方数据评估与规则挖掘。
+[简体中文](README.zh-CN.md) | English
 
-## 技能索引（用户意图 → 选哪个技能 → 入口 → 产出）
+Practical credit-risk strategy skills and pipelines for analytical coding agents: WOE/IV/PSI, scorecard and feature evaluation, strategy rule mining, and sklearn risk pipelines.
 
-| 用户意图 | 技能（`name`） | 位置 | 入口（How） | 产出目录 |
-|---|---|---|---|---|
-| 9 大风控策略模式（额度测算、风险化调整、贷后动态额度、策略调优、vintage、组合监控、上线前模拟、版本化/回滚、因果评估） | `risk-control-credit-strategy` | `risk-control-credit-strategy/SKILL.md` | `python3 scripts/analysis_pipeline.py --mode <mode>` | `analysis_output/` |
-| 无历史表现样本的**可执行**冷启动（专家规则 + 三方评估 + 灰度迭代） | `cold-start-credit-risk` | `cold-start.md`（仓库根） | 按文档分阶段 Python 代码块顺序执行 | `output/cold_start/` |
-| 三方数据准入评估、WOE/IV/PSI、规则挖掘与模拟（**工程化确定性版**，推荐） | `sklearn-pandas-credit-risk` | `pi-credit-risk/skills/sklearn-pandas-credit-risk/SKILL.md` | prompt `/cr-init` → `/cr-run` → `/cr-review` → `/cr-report` | `runs/<run_id>/` |
-| 同上场景的**原始单文件方法论参考**（已归档，新任务勿用） | `sklearn-risk-analysis-legacy` | `sklearn-risk-analysis.md`（仓库根） | 按文档分阶段 Python 代码块（无 CLI） | 自选输出目录 |
+## What is in this repo
 
-### 路由消歧
+| Path | Role | How to run |
+|---|---|---|
+| [`pi-credit-risk/`](pi-credit-risk/) | Staged pandas + scikit-learn pipeline for third-party data checks, WOE/IV/PSI, KS/AUC, tree / single-variable / combo rule mining, and reject simulation. Skill entry: [`pi-credit-risk/skills/sklearn-pandas-credit-risk/SKILL.md`](pi-credit-risk/skills/sklearn-pandas-credit-risk/SKILL.md). | `python3 scripts/run_pipeline.py --config examples/run_config.example.json --stage all` from `pi-credit-risk/` |
+| [`risk-control-credit-strategy/`](risk-control-credit-strategy/) | Limit sizing, risk-based adjustment, post-loan limit changes, vintage, monitoring, champion/challenger, and causal checks. Skill entry: [`risk-control-credit-strategy/SKILL.md`](risk-control-credit-strategy/SKILL.md). | `python3 scripts/analysis_pipeline.py --mode <mode> --input-path <csv>` from `risk-control-credit-strategy/` |
+| [`cold-start.md`](cold-start.md) | Cold-start skill (`cold-start-credit-risk`) for books with no local performance labels. Staged Python blocks in the file; default output dir `output/cold_start/`. | Follow the numbered blocks in `cold-start.md` |
+| [`sklearn-risk-analysis.md`](sklearn-risk-analysis.md) | Archived single-file notes for the same WOE/IV/PSI and rule-mining work. New runs should use `pi-credit-risk/`. | Reference only |
+| [`risk-control-credit-strategy/cold-start.md`](risk-control-credit-strategy/cold-start.md) | Plan-only cold-start notes under the limit-strategy skill. | Read for a launch write-up |
 
-- **冷启动**有两处：仓库根 `cold-start-credit-risk` 是**可独立运行、产出工件**的技能；
-  `risk-control-credit-strategy` 内的 `cold-start.md` 是该主技能下**仅出方案、不跑脚本**的子模块。
-  需要可执行产物用前者，只需策略论述用后者。
-- **三方数据评估/规则挖掘**有两处：优先使用工程化的 `pi-credit-risk`（`sklearn-pandas-credit-risk`）；
-  根目录 `sklearn-risk-analysis-legacy` 已归档，仅作方法论参考。
+`risk-control-credit-strategy` CLI modes: `base_limit`, `risk_adjustment`, `dynamic_adjustment`, `strategy_tuning`, `vintage_analysis`, `portfolio_monitoring`, `simulation`, `causal_evaluation`, `full_limit_strategy`.
 
-## 仓库约定
+`portfolio_monitoring` needs `--base-period-path`. `simulation` needs `--challenger-config-path`. Bundled CSVs in `examples/` cover the modes that ship sample files; supply your own base-period file for `portfolio_monitoring`.
 
-- **技能描述（`description`）统一为 5 段式**，便于 agent 路由与人工评审：
-  1. 触发（Use when）：3–6 个用户意图关键词/问句；
-  2. 能力（What）：一句话说明产出的分析类型；
-  3. 入口（How）：唯一可执行入口命令或 prompt；
-  4. 产出（Output）：固定落盘目录 + 关键产物文件名；
-  5. 追溯（Trace）：稳定 ID 方案（`run_id` / `feature_id` / `rule_id` / `evidence_id`）与决策日志位置。
-- **布局**：每个技能为「一文件夹 + `SKILL.md`」或仓库根的「单个 `.md` 技能文件」；技能文件一律使用
-  `.md` 后缀，避免被识别为脚本。
-- **语言**：触发词与描述以中文为主、保留关键英文术语（如 WOE/IV/PSI、champion-vs-challenger），
-  与各技能正文术语一致。
-- **可追溯**：所有技能均要求稳定 ID + `decision_log.csv` 决策日志，结论必须可回溯到证据。
+## Quick start
+
+Python 3.12 with the pinned packages in `pi-credit-risk/requirements.txt` is enough for the commands below. `graphviz` / `dot` is optional: if `dot` is missing, stage 5 still finishes and writes `decision_tree.dot`.
+
+### WOE / IV / PSI and rule mining
+
+The example config points at `examples/sample_input.csv` (2,000 rows) and writes to `/tmp/pi_credit_risk_example`. Run it from `pi-credit-risk/` so the relative CSV paths resolve.
+
+```bash
+cd pi-credit-risk
+python3 -m pip install -r requirements.txt
+python3 scripts/run_pipeline.py --config examples/run_config.example.json --stage all
+```
+
+Verified stdout from that command:
+
+```text
+=== pi-credit-risk pipeline ===
+run_id   : example_run_001
+output   : /tmp/pi_credit_risk_example
+stages   : ['0', '0.5', '1', '2', '3', '4', '5', '5.1', '5.2', '6', '6.1', '7', '8']
+
+Input rows: 2000  cols: 11
+--- Stage 0 ---
+  done → artifacts written to /tmp/pi_credit_risk_example
+...
+--- Stage 5 ---
+graphviz png render failed: failed to execute PosixPath('dot'), make sure the Graphviz executables are on your systems' PATH
+  done → artifacts written to /tmp/pi_credit_risk_example
+...
+--- Stage 8 ---
+[OK] strategy_summary.md written to: /tmp/pi_credit_risk_example/strategy_summary.md
+  done → artifacts written to /tmp/pi_credit_risk_example
+
+Pipeline complete. Artifacts in: /tmp/pi_credit_risk_example
+```
+
+`sample_profile.csv` after the run (observable rows only; 199 unlabeled rows are held out of the labeled split):
+
+```text
+segment,sample_count,bad_count,bad_rate
+ALL,1801,79,0.04386451971127152
+oot,232,11,0.04741379310344827
+test,314,10,0.03184713375796178
+train,1255,58,0.046215139442231074
+```
+
+`feature_quality.csv`:
+
+```text
+feature,iv,ks,auc
+credit_score,1.5122000747167594,0.45171837640077206,0.7884654164145998
+debt_ratio,0.12651679120373033,0.20989254746060554,0.5920116382911301
+employment_type,0.12455437527741957,0.1763748451588742,0.5885763258721517
+income,0.12225930424640788,0.16995073891625623,0.5893181228934405
+residence_years,0.07370626508798694,0.21435773341399478,0.5700241984271022
+age,0.022407127785832405,0.09039840981764757,0.5364992942125428
+loan_amount,0.021016882352064836,0.11459683691988598,0.5336329329069801
+```
+
+Train–OOT PSI on this file is `stable` for every scored feature (`psi_table.csv`).
+
+### Limit sizing
+
+```bash
+cd risk-control-credit-strategy
+python3 -m pip install -r requirements.txt
+python3 scripts/analysis_pipeline.py \
+  --input-path examples/base_limit_sample.csv \
+  --mode base_limit \
+  --output-dir /tmp/base_limit_example
+```
+
+Verified `base_limit_results.csv`:
+
+```text
+customer_id,verified_income,income_haircut,dti_threshold,max_monthly_repayment,available_capacity,tenor_factor,base_limit,affordability_status,floor_eligible,warnings
+C001,10000.0,1.0,0.5,5000.0,3000.0,1.0,36000.0,affordable,True,
+C002,4000.0,0.5,0.3,1200.0,0.0,1.2,0.0,not_affordable,False,"['low_confidence_income_signal', 'available_capacity_below_zero: existing debt exceeds affordable repayment by 2300.00']"
+C003,12000.0,0.8,0.7,8400.0,5400.0,1.2,100000.0,affordable,True,
+```
+
+`run_summary.json` for that run: 3 customers, average base limit `45333.33`, median `36000.0`, affordability `{'affordable': 2, 'not_affordable': 1}`. Policy readiness is `partial` because one account has no repayment capacity.
+
+## Tests
+
+```bash
+cd pi-credit-risk && python3 -m pytest tests/ -q
+# 63 passed
+
+cd ../risk-control-credit-strategy && python3 -m pytest tests/ -q
+# 41 passed
+```
+
+GitHub Actions runs the same two suites on push and pull request (`.github/workflows/ci.yml`).
+
+## Layout notes
+
+- Skill files use a `.md` suffix. Agent prompts for the staged pipeline live in `pi-credit-risk/prompts/` (`/cr-init`, `/cr-run`, `/cr-status`, `/cr-review`, `/cr-report`).
+- Each `pi-credit-risk` run is keyed by `run_id`. Decisions go to `decision_log.csv`; evidence rows go to `confidence_evidence.csv`.
+- Limit-strategy runs write `analysis_report.md`, `run_summary.json`, `validation_report.json`, `run_metadata.json`, and `pipeline.log` under the chosen `--output-dir`. Frozen policies sit in `risk-control-credit-strategy/policies/`.
+
+## License
+
+[MIT](LICENSE)

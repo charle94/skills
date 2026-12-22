@@ -1,0 +1,31 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  pytest:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r pi-credit-risk/requirements.txt
+          python -m pip install -r risk-control-credit-strategy/requirements.txt pytest
+
+      - name: Test pi-credit-risk
+        working-directory: pi-credit-risk
+        run: python -m pytest tests/ -q
+
+      - name: Test risk-control-credit-strategy
+        working-directory: risk-control-credit-strategy
+        run: python -m pytest tests/ -q
